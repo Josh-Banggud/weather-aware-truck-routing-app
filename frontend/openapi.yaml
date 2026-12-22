@@ -1,0 +1,508 @@
+openapi: 3.0.3
+info:
+  title: Weather-Aware Truck Routing API
+  version: 1.0.0
+  description: Plans truck routes and scores them by forecast weather risk.
+paths:
+  /api/geocode/:
+    get:
+      operationId: geocode_list
+      summary: Search places for origin/destination autocomplete
+      parameters:
+      - in: query
+        name: limit
+        schema:
+          type: integer
+          maximum: 10
+          minimum: 1
+          default: 6
+      - in: query
+        name: q
+        schema:
+          type: string
+          minLength: 2
+          maxLength: 120
+        required: true
+      tags:
+      - geocode
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Place'
+          description: ''
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+  /api/health/:
+    get:
+      operationId: health_retrieve
+      summary: Liveness check (used by the uptime pinger)
+      tags:
+      - health
+      responses:
+        '200':
+          description: No response body
+  /api/trips/{plan_id}/heatmap/:
+    get:
+      operationId: trips_heatmap_retrieve
+      summary: Hourly weather severity grid along the trip corridor (0–48 h)
+      parameters:
+      - in: path
+        name: plan_id
+        schema:
+          type: string
+        required: true
+      tags:
+      - trips
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HeatmapResponse'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+  /api/trips/plan/:
+    post:
+      operationId: trips_plan_create
+      summary: Plan up to 3 truck routes and score them by forecast weather risk
+      tags:
+      - trips
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanTripRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PlanTripRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PlanTripRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanResponse'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+components:
+  schemas:
+    Checkpoint:
+      type: object
+      properties:
+        index:
+          type: integer
+        distance_mi:
+          type: number
+          format: double
+        lat:
+          type: number
+          format: double
+        lon:
+          type: number
+          format: double
+        eta:
+          type: string
+          format: date-time
+        elapsed_s:
+          type: integer
+        segment_mi:
+          type: number
+          format: double
+        risk:
+          $ref: '#/components/schemas/CheckpointRiskEnum'
+        reasons:
+          type: array
+          items:
+            type: string
+        weather:
+          allOf:
+          - $ref: '#/components/schemas/Weather'
+          nullable: true
+      required:
+      - distance_mi
+      - elapsed_s
+      - eta
+      - index
+      - lat
+      - lon
+      - reasons
+      - risk
+      - segment_mi
+      - weather
+    CheckpointRiskEnum:
+      enum:
+      - low
+      - moderate
+      - high
+      - severe
+      - no_travel
+      - unknown
+      type: string
+      description: |-
+        * `low` - low
+        * `moderate` - moderate
+        * `high` - high
+        * `severe` - severe
+        * `no_travel` - no_travel
+        * `unknown` - unknown
+    Error:
+      type: object
+      properties:
+        detail:
+          type: string
+        code:
+          type: string
+      required:
+      - code
+      - detail
+    HeatmapResponse:
+      type: object
+      properties:
+        plan_id:
+          type: string
+        start:
+          type: string
+          format: date-time
+        hours:
+          type: integer
+          description: Number of hourly frames (0 h … 48 h).
+        spacing_deg:
+          type: number
+          format: double
+        points:
+          type: array
+          items:
+            type: array
+            items:
+              type: number
+              format: double
+            maxItems: 2
+            minItems: 2
+          description: '[lon, lat] pairs.'
+        scores:
+          type: array
+          items:
+            type: array
+            items:
+              type: integer
+          description: 'scores[point][hour]: severity 0–40 (risk level × 10), −1 =
+            no data.'
+      required:
+      - hours
+      - plan_id
+      - points
+      - scores
+      - spacing_deg
+      - start
+    IntervalMiEnum:
+      enum:
+      - 10
+      - 25
+      - 50
+      type: integer
+      description: |-
+        * `10` - 10
+        * `25` - 25
+        * `50` - 50
+    LocationRequest:
+      type: object
+      properties:
+        label:
+          type: string
+          minLength: 1
+          maxLength: 200
+        lat:
+          type: number
+          format: double
+          maximum: 90
+          minimum: -90
+        lon:
+          type: number
+          format: double
+          maximum: 180
+          minimum: -180
+      required:
+      - label
+      - lat
+      - lon
+    MilesByLevel:
+      type: object
+      properties:
+        low:
+          type: number
+          format: double
+        moderate:
+          type: number
+          format: double
+        high:
+          type: number
+          format: double
+        severe:
+          type: number
+          format: double
+        no_travel:
+          type: number
+          format: double
+      required:
+      - high
+      - low
+      - moderate
+      - no_travel
+      - severe
+    Place:
+      type: object
+      properties:
+        label:
+          type: string
+        lat:
+          type: number
+          format: double
+        lon:
+          type: number
+          format: double
+      required:
+      - label
+      - lat
+      - lon
+    PlanResponse:
+      type: object
+      properties:
+        plan_id:
+          type: string
+        origin:
+          $ref: '#/components/schemas/Place'
+        destination:
+          $ref: '#/components/schemas/Place'
+        departure_at:
+          type: string
+          format: date-time
+        load_lb:
+          type: number
+          format: double
+        interval_mi:
+          type: integer
+        routing_provider:
+          type: string
+        truck_profile:
+          type: boolean
+        routes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Route'
+        recommendation:
+          $ref: '#/components/schemas/Recommendation'
+        warnings:
+          type: array
+          items:
+            type: string
+      required:
+      - departure_at
+      - destination
+      - interval_mi
+      - load_lb
+      - origin
+      - plan_id
+      - recommendation
+      - routes
+      - routing_provider
+      - truck_profile
+      - warnings
+    PlanTripRequest:
+      type: object
+      properties:
+        origin:
+          $ref: '#/components/schemas/LocationRequest'
+        destination:
+          $ref: '#/components/schemas/LocationRequest'
+        departure_at:
+          type: string
+          format: date-time
+          description: ISO 8601 with a UTC offset, e.g. 2026-12-23T08:00:00-07:00.
+        load_lb:
+          type: number
+          format: double
+          maximum: 150000
+          minimum: 0
+        interval_mi:
+          allOf:
+          - $ref: '#/components/schemas/IntervalMiEnum'
+          default: 25
+      required:
+      - departure_at
+      - destination
+      - load_lb
+      - origin
+    Recommendation:
+      type: object
+      properties:
+        route_id:
+          type: string
+        ranking:
+          type: array
+          items:
+            type: string
+        summary:
+          type: string
+        comparisons:
+          type: object
+          additionalProperties:
+            type: string
+        all_routes_blocked:
+          type: boolean
+      required:
+      - all_routes_blocked
+      - comparisons
+      - ranking
+      - route_id
+      - summary
+    RiskLevelEnum:
+      enum:
+      - low
+      - moderate
+      - high
+      - severe
+      - no_travel
+      type: string
+      description: |-
+        * `low` - low
+        * `moderate` - moderate
+        * `high` - high
+        * `severe` - severe
+        * `no_travel` - no_travel
+    Route:
+      type: object
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        source:
+          $ref: '#/components/schemas/SourceEnum'
+        distance_mi:
+          type: number
+          format: double
+        duration_s:
+          type: integer
+        traffic_delay_s:
+          type: integer
+        arrival:
+          type: string
+          format: date-time
+        geometry:
+          type: array
+          items:
+            type: array
+            items:
+              type: number
+              format: double
+            maxItems: 2
+            minItems: 2
+          description: '[lon, lat] pairs (GeoJSON order).'
+        elapsed_s:
+          type: array
+          items:
+            type: integer
+          description: Seconds from departure at each geometry vertex.
+        summary:
+          $ref: '#/components/schemas/RouteSummary'
+        checkpoints:
+          type: array
+          items:
+            $ref: '#/components/schemas/Checkpoint'
+      required:
+      - arrival
+      - checkpoints
+      - distance_mi
+      - duration_s
+      - elapsed_s
+      - geometry
+      - id
+      - label
+      - source
+      - summary
+      - traffic_delay_s
+    RouteSummary:
+      type: object
+      properties:
+        miles_by_level:
+          $ref: '#/components/schemas/MilesByLevel'
+        unknown_mi:
+          type: number
+          format: double
+        avg_risk:
+          type: number
+          format: double
+        max_risk:
+          $ref: '#/components/schemas/RiskLevelEnum'
+      required:
+      - avg_risk
+      - max_risk
+      - miles_by_level
+      - unknown_mi
+    SourceEnum:
+      enum:
+      - provider
+      - detour
+      type: string
+      description: |-
+        * `provider` - provider
+        * `detour` - detour
+    Weather:
+      type: object
+      properties:
+        wind_mph:
+          type: number
+          format: double
+        gust_mph:
+          type: number
+          format: double
+        rain_in_hr:
+          type: number
+          format: double
+        snow_in_hr:
+          type: number
+          format: double
+      required:
+      - gust_mph
+      - rain_in_hr
+      - snow_in_hr
+      - wind_mph
