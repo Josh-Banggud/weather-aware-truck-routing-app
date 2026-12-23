@@ -1,16 +1,18 @@
 /**
- * Renders the corridor heatmap as a small raster image, one pixel per grid point.
+ * Renders the trip heatmap as an image clipped to the circle the backend covered.
  *
- * The backend's grid points sit on a regular lat/lon lattice, so each frame fits
- * in a tiny image (typically under 80×80 px). MapLibre draws it as an image
- * source with linear resampling, so the GPU smooths it into a continuous field.
- * Each hour's frame is rendered once and cached; moving the slider only swaps
- * the image, which keeps scrubbing smooth.
+ * The backend's grid points sit on a regular lat/lon lattice, so one hour of
+ * scores fits in a tiny image, one pixel per grid point. That image is scaled up
+ * with smoothing (so it reads as a continuous field) and clipped to the circle,
+ * which gives the field a clean round edge; the map draws the circle's outline on
+ * top. Each hour's frame is rendered once and cached; moving the slider only
+ * swaps the image, which keeps scrubbing smooth.
  */
 import type { Heatmap } from "../../shared/api/types";
 import { HEAT_STOPS, heatColor } from "../../shared/lib/risk";
 
-export type Corners = [[number, number], [number, number], [number, number], [number, number]];
+export type LonLat = [number, number];
+export type Corners = [LonLat, LonLat, LonLat, LonLat];
 
 export interface Lattice {
   cols: number;
@@ -20,6 +22,10 @@ export interface Lattice {
   /** Image corners: top-left, top-right, bottom-right, bottom-left as [lon, lat]. */
   corners: Corners;
 }
+
+/** Longest side of the upscaled frame in pixels; enough for a smooth edge, small enough to cache 49 frames. */
+const FRAME_PX = 512;
+const EARTH_RADIUS_MI = 3958.8;
 
 export function buildLattice(heatmap: Pick<Heatmap, "points" | "spacing_deg">): Lattice {
   const s = heatmap.spacing_deg;
@@ -70,30 +76,89 @@ export function framePixels(heatmap: Heatmap, lattice: Lattice, hour: number): U
   return data;
 }
 
+/** Closed ring of [lon, lat] points `radiusMi` from `center` (great-circle distance). */
+export function circleRing(center: LonLat, radiusMi: number, steps = 128): LonLat[] {
+  const [lon0, lat0] = center.map((d) => (d * Math.PI) / 180);
+  const d = radiusMi / EARTH_RADIUS_MI;
+  const ring: LonLat[] = [];
+  for (let k = 0; k <= steps; k++) {
+    const brg = (2 * Math.PI * k) / steps;
+    const lat = Math.asin(Math.sin(lat0) * Math.cos(d) + Math.cos(lat0) * Math.sin(d) * Math.cos(brg));
+    const lon =
+      lon0 +
+      Math.atan2(Math.sin(brg) * Math.sin(d) * Math.cos(lat0), Math.cos(d) - Math.sin(lat0) * Math.sin(lat));
+    ring.push([(lon * 180) / Math.PI, (lat * 180) / Math.PI]);
+  }
+  return ring;
+}
+
+/** Web Mercator y for a latitude; MapLibre stretches image sources linearly in this space. */
+function mercatorY(latDeg: number): number {
+  const lat = (latDeg * Math.PI) / 180;
+  return Math.log(Math.tan(Math.PI / 4 + lat / 2));
+}
+
+/** Maps [lon, lat] to pixel coordinates on an image spanning `corners`. */
+export function toImagePx(corners: Corners, width: number, height: number) {
+  const [west, north] = corners[0];
+  const [east, south] = corners[2];
+  const yTop = mercatorY(north);
+  const ySpan = yTop - mercatorY(south);
+  return ([lon, lat]: LonLat): LonLat => [
+    ((lon - west) / (east - west)) * width,
+    ((yTop - mercatorY(lat)) / ySpan) * height,
+  ];
+}
+
 /** Lazily renders and caches one data-URL image per hour. */
 export class HeatmapFrames {
   readonly lattice: Lattice;
+  readonly ring: LonLat[];
   private readonly cache = new Map<number, string>();
-  private readonly canvas: HTMLCanvasElement;
+  private readonly small: HTMLCanvasElement;
+  private readonly big: HTMLCanvasElement;
   private readonly heatmap: Heatmap;
 
   constructor(heatmap: Heatmap) {
     this.heatmap = heatmap;
     this.lattice = buildLattice(heatmap);
-    this.canvas = document.createElement("canvas");
-    this.canvas.width = this.lattice.cols;
-    this.canvas.height = this.lattice.rows;
+    this.ring = circleRing(heatmap.center as LonLat, heatmap.radius_mi);
+    this.small = document.createElement("canvas");
+    this.small.width = this.lattice.cols;
+    this.small.height = this.lattice.rows;
+    const scale = Math.max(1, Math.floor(FRAME_PX / Math.max(this.lattice.cols, this.lattice.rows)));
+    this.big = document.createElement("canvas");
+    this.big.width = this.lattice.cols * scale;
+    this.big.height = this.lattice.rows * scale;
   }
 
   frame(hour: number): string {
     const h = Math.max(0, Math.min(this.heatmap.hours - 1, Math.round(hour)));
     let url = this.cache.get(h);
     if (!url) {
-      const ctx = this.canvas.getContext("2d");
-      if (!ctx) throw new Error("Canvas 2D is not available");
-      const pixels = framePixels(this.heatmap, this.lattice, h);
-      ctx.putImageData(new ImageData(pixels, this.lattice.cols, this.lattice.rows), 0, 0);
-      url = this.canvas.toDataURL("image/png");
+      const sctx = this.small.getContext("2d");
+      const ctx = this.big.getContext("2d");
+      if (!sctx || !ctx) throw new Error("Canvas 2D is not available");
+      const { cols, rows, corners } = this.lattice;
+      sctx.putImageData(new ImageData(framePixels(this.heatmap, this.lattice, h), cols, rows), 0, 0);
+
+      const { width, height } = this.big;
+      const px = toImagePx(corners, width, height);
+      ctx.clearRect(0, 0, width, height);
+      ctx.save();
+      ctx.beginPath();
+      this.ring.forEach((p, i) => {
+        const [x, y] = px(p);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.closePath();
+      ctx.clip();
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(this.small, 0, 0, width, height);
+      ctx.restore();
+      url = this.big.toDataURL("image/png");
       this.cache.set(h, url);
     }
     return url;

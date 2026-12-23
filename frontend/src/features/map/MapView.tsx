@@ -240,8 +240,30 @@ export function MapView({ plan, heatmap, padding }: MapViewProps) {
           "route-casing",
         );
       }
+      const outline: GeoJSON.Feature = {
+        type: "Feature",
+        properties: {},
+        geometry: { type: "LineString", coordinates: frames.ring },
+      };
+      const area = map.getSource("heatmap-area") as GeoJSONSource | undefined;
+      if (area) area.setData(outline);
+      else map.addSource("heatmap-area", { type: "geojson", data: outline });
+      if (!map.getLayer("heatmap-area")) {
+        // The edge of the forecast area, so it reads as a deliberate boundary.
+        map.addLayer(
+          {
+            id: "heatmap-area",
+            type: "line",
+            source: "heatmap-area",
+            paint: { "line-color": "#111827", "line-opacity": 0.55, "line-width": 1.5 },
+          },
+          "route-casing",
+        );
+      }
     }
-    if (map.getLayer("heatmap")) map.setLayoutProperty("heatmap", "visibility", visible ? "visible" : "none");
+    for (const id of ["heatmap", "heatmap-area"]) {
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
+    }
   }, [frames, hour, showHeatmap, ready]);
 
   // --- Truck markers follow the slider (three DOM updates) -----------------------------

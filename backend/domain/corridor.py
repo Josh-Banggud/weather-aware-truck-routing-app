@@ -1,4 +1,8 @@
-"""Grid of weather sample points covering the corridor around the routes.
+"""Grid of weather sample points covering a circle around the routes.
+
+The circle is centred on the routes' bounding box and reaches every route point
+plus a margin, so the heatmap reads as a regional weather field with a clear,
+round edge rather than a thin band along the lines.
 
 Points sit on a global lattice (multiples of `spacing_deg` in both lat and lon),
 so overlapping trips request the same coordinates and share cached forecasts.
@@ -12,87 +16,80 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from .geo import (
-    LatLon,
-    cumulative_distances_mi,
-    distance_to_polyline_mi,
-    point_at_distance,
-    simplify,
-)
+from .geo import LatLon, haversine_mi
 
 MILES_PER_DEG_LAT = 69.0
-SPACING_LADDER_DEG = (0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.75, 1.0, 1.5, 2.0)
+SPACING_LADDER_DEG = (0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0)
 
 
 @dataclass(frozen=True)
 class CorridorGrid:
     spacing_deg: float
     points: tuple[LatLon, ...]
+    center: LatLon
+    radius_mi: float
 
 
-def _estimate_spacing(
-    routes: Sequence[Sequence[LatLon]], buffer_mi: float, max_points: int
-) -> float:
-    total_len = sum(cumulative_distances_mi(r)[-1] for r in routes if len(r) > 1)
-    area = total_len * 2 * buffer_mi + math.pi * buffer_mi**2
-    mid_lat = sum(p[0] for r in routes for p in r) / max(1, sum(len(r) for r in routes))
-    cos_lat = max(0.2, math.cos(math.radians(mid_lat)))
-    # Cells are spacing × (spacing·cos lat) in miles² when lon/lat spacing are equal in degrees.
-    cell_deg = math.sqrt(area / max_points / cos_lat) / MILES_PER_DEG_LAT
-    for step in SPACING_LADDER_DEG:
-        if step >= cell_deg:
-            return step
-    return SPACING_LADDER_DEG[-1]
+def trip_circle(
+    routes: Sequence[Sequence[LatLon]], min_margin_mi: float, margin_ratio: float
+) -> tuple[LatLon, float]:
+    """Centre of the routes' bounding box, and a radius reaching all of them plus a margin."""
+    lats = [p[0] for r in routes for p in r]
+    lons = [p[1] for r in routes for p in r]
+    center = ((min(lats) + max(lats)) / 2, (min(lons) + max(lons)) / 2)
+    reach = max(haversine_mi(center, p) for r in routes for p in r)
+    return center, reach + max(min_margin_mi, reach * margin_ratio)
 
 
-def _snap(value: float, step: float) -> int:
-    return round(value / step)
+def _points_in_circle(center: LatLon, radius_mi: float, spacing: float) -> list[LatLon]:
+    lat_reach = radius_mi / MILES_PER_DEG_LAT
+    lon_reach = lat_reach / max(0.2, math.cos(math.radians(center[0])))
+    rows = range(
+        math.floor((center[0] - lat_reach) / spacing) - 1,
+        math.ceil((center[0] + lat_reach) / spacing) + 2,
+    )
+    cols = range(
+        math.floor((center[1] - lon_reach) / spacing) - 1,
+        math.ceil((center[1] + lon_reach) / spacing) + 2,
+    )
+    # One cell of slack outside the circle, so the field is complete right up to its edge.
+    limit = radius_mi + spacing * MILES_PER_DEG_LAT
+    points = []
+    for i in rows:
+        lat = round(i * spacing, 4)
+        if abs(lat) > 85:
+            continue
+        for j in cols:
+            p = (lat, round(j * spacing, 4))
+            if haversine_mi(center, p) <= limit:
+                points.append(p)
+    return points
 
 
 def build_corridor_grid(
     routes: Sequence[Sequence[LatLon]],
-    buffer_mi: float = 20.0,
-    max_points: int = 350,
+    min_margin_mi: float = 50.0,
+    margin_ratio: float = 0.2,
+    max_points: int = 300,
 ) -> CorridorGrid:
-    """Lattice points within `buffer_mi` of any route."""
+    """Lattice points covering a circle around the routes.
+
+    The circle reaches the farthest route point plus `margin_ratio` of that
+    distance, but at least `min_margin_mi`, so short trips still show the weather
+    around them.
+    """
     routes = [r for r in routes if len(r) >= 2]
     if not routes:
         raise ValueError("no route geometry")
-    simplified = [simplify(r, tolerance_mi=1.0) for r in routes]
+    center, radius = trip_circle(routes, min_margin_mi, margin_ratio)
 
-    ladder = list(SPACING_LADDER_DEG)
-    start = ladder.index(_estimate_spacing(simplified, buffer_mi, max_points))
-    for spacing in ladder[start:]:
-        points = _grid_for_spacing(simplified, buffer_mi, spacing)
+    for spacing in SPACING_LADDER_DEG:
+        points = _points_in_circle(center, radius, spacing)
         if len(points) <= max_points:
-            return CorridorGrid(spacing_deg=spacing, points=points)
-    return CorridorGrid(spacing_deg=ladder[-1], points=points[:max_points])
-
-
-def _grid_for_spacing(
-    routes: Sequence[Sequence[LatLon]], buffer_mi: float, spacing: float
-) -> tuple[LatLon, ...]:
-    candidates: set[tuple[int, int]] = set()
-    lat_reach = buffer_mi / MILES_PER_DEG_LAT
-    step_mi = max(1.0, spacing * MILES_PER_DEG_LAT / 2)
-    for route in routes:
-        cum = cumulative_distances_mi(route)
-        d = 0.0
-        while True:
-            lat, lon = point_at_distance(route, cum, d)
-            lon_reach = lat_reach / max(0.2, math.cos(math.radians(lat)))
-            for i in range(_snap(lat - lat_reach, spacing), _snap(lat + lat_reach, spacing) + 1):
-                for j in range(
-                    _snap(lon - lon_reach, spacing), _snap(lon + lon_reach, spacing) + 1
-                ):
-                    candidates.add((i, j))
-            if d >= cum[-1]:
-                break
-            d = min(cum[-1], d + step_mi)
-
-    kept = []
-    for i, j in sorted(candidates):
-        p = (round(i * spacing, 4), round(j * spacing, 4))
-        if any(distance_to_polyline_mi(p, r) <= buffer_mi for r in routes):
-            kept.append(p)
-    return tuple(kept)
+            break
+    return CorridorGrid(
+        spacing_deg=spacing,
+        points=tuple(points[:max_points]),
+        center=(round(center[0], 4), round(center[1], 4)),
+        radius_mi=math.ceil(radius * 10) / 10,  # round up: never cut a route point off
+    )

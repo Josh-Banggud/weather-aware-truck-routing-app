@@ -39,8 +39,11 @@ React (Vercel) ──/api/*──▶ Django (Render)
    shortest time. Each losing route shows the deciding reason, for example "34 fewer Severe-risk
    miles, at the cost of 22 min more driving". If every route crosses No Travel conditions, the app
    says so.
-7. **Heatmap.** The backend picks grid points within 20 miles of all three routes and builds a
-   0–48 hour severity grid in one response. The frontend draws each hour as a tiny image that the
+7. **Heatmap.** The backend covers a circle around all three routes (centred on them, reaching
+   the farthest route point plus 20%, at least 50 miles) with a grid of up to 300 points, and
+   builds a 0–48 hour severity grid in one response. The map clips the field to that circle and
+   outlines it. The area is fixed rather than following the map view, because every grid point
+   costs a weather API call and the free tier allows about 600 a minute. The frontend draws each hour as a tiny image that the
    GPU smooths. Moving the slider only swaps that image, so scrubbing and playback stay smooth.
    Truck markers show where each route would be at the slider's time.
 

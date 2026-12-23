@@ -106,7 +106,7 @@ class HeatmapView(APIView):
     @extend_schema(
         parameters=[OpenApiParameter("plan_id", str, OpenApiParameter.PATH)],
         responses={200: HeatmapResponseSerializer, 404: ErrorSerializer, 502: ErrorSerializer},
-        summary="Hourly weather severity grid along the trip corridor (0–48 h)",
+        summary="Hourly weather severity grid for a circle around the trip (0–48 h)",
     )
     def get(self, request: Request, plan_id: str) -> Response:
         stored = cache.get(_plan_cache_key(plan_id))

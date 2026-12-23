@@ -90,5 +90,7 @@ def heatmap_payload(plan_id: str, heatmap: Heatmap) -> dict[str, Any]:
         "hours": heatmap.hours,
         "spacing_deg": heatmap.spacing_deg,
         "points": [[lon, lat] for lat, lon in heatmap.points],
+        "center": [heatmap.center[1], heatmap.center[0]],
+        "radius_mi": heatmap.radius_mi,
         "scores": [list(row) for row in heatmap.scores],
     }

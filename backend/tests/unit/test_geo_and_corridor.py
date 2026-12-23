@@ -20,11 +20,17 @@ def test_simplify_keeps_endpoints_and_drops_collinear_points() -> None:
     assert out == [line[0], line[-1]]
 
 
-def test_corridor_grid_stays_within_buffer_and_cap() -> None:
+def test_grid_covers_a_circle_around_the_routes_within_cap() -> None:
     route = [(39.74, -104.99), (41.14, -104.82), (41.31, -105.59)]  # Denver → Cheyenne → Laramie
-    grid = build_corridor_grid([route], buffer_mi=20, max_points=200)
+    grid = build_corridor_grid([route], min_margin_mi=50, max_points=200)
     assert 0 < len(grid.points) <= 200
-    assert all(distance_to_polyline_mi(p, route) <= 20 for p in grid.points)
+    # Every route point is inside the circle with at least the minimum margin to spare.
+    assert all(
+        haversine_mi(grid.center, p) <= grid.radius_mi - 50 + 0.05 for p in route
+    )  # center is rounded
+    # Points stay within one grid cell of the circle.
+    slack = grid.spacing_deg * 69
+    assert all(haversine_mi(grid.center, p) <= grid.radius_mi + slack for p in grid.points)
     # Points lie on the shared lattice so caches are reused across trips.
     for lat, lon in grid.points:
         assert round(lat / grid.spacing_deg, 6).is_integer()

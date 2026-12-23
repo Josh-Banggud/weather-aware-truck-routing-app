@@ -1,4 +1,4 @@
-"""Weather heatmap along the trip corridor, for every hour from departure to +48 h.
+"""Weather heatmap for a circle around the trip, for every hour from departure to +48 h.
 
 The response holds every hour for every grid point, so the frontend can move
 the forecast slider without another request. Scores are the continuous 0–4
@@ -19,8 +19,9 @@ from integrations.weather.open_meteo import OpenMeteoWeather
 
 from .planner import HEATMAP_HOURS, forecast_window
 
-CORRIDOR_BUFFER_MI = 20.0
-MAX_GRID_POINTS = 250
+MIN_MARGIN_MI = 50.0
+MARGIN_RATIO = 0.2
+MAX_GRID_POINTS = 300
 NO_DATA = -1
 
 
@@ -30,6 +31,8 @@ class Heatmap:
     hours: int
     spacing_deg: float
     points: tuple[LatLon, ...]
+    center: LatLon
+    radius_mi: float
     scores: tuple[tuple[int, ...], ...]  # scores[point][hour]
 
 
@@ -39,7 +42,9 @@ def build_heatmap(
     load_lb: float,
     weather: OpenMeteoWeather,
 ) -> Heatmap:
-    grid = build_corridor_grid(routes, buffer_mi=CORRIDOR_BUFFER_MI, max_points=MAX_GRID_POINTS)
+    grid = build_corridor_grid(
+        routes, min_margin_mi=MIN_MARGIN_MI, margin_ratio=MARGIN_RATIO, max_points=MAX_GRID_POINTS
+    )
     start = floor_hour(departure)
     first, last = forecast_window(start, HEATMAP_HOURS)
     forecasts = weather.hourly(grid.points, first, last)
@@ -58,5 +63,7 @@ def build_heatmap(
         hours=hours,
         spacing_deg=grid.spacing_deg,
         points=grid.points,
+        center=grid.center,
+        radius_mi=grid.radius_mi,
         scores=tuple(scores),
     )

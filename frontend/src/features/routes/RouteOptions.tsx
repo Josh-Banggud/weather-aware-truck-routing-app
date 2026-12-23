@@ -8,7 +8,6 @@ export function RouteOptions({ plan }: { plan: Plan }) {
   const selectedRouteId = usePlanUi((s) => s.selectedRouteId);
   const selectRoute = usePlanUi((s) => s.selectRoute);
   const rec = plan.recommendation;
-  const best = plan.routes.find((r) => r.id === rec.route_id);
   const ranked = rec.ranking
     .map((id) => plan.routes.find((r) => r.id === id))
     .filter((r): r is Route => Boolean(r));
@@ -24,27 +23,16 @@ export function RouteOptions({ plan }: { plan: Plan }) {
         </p>
       )}
       <ul className="space-y-2">
-        {ranked.map((route) => {
-          const isBest = route.id === rec.route_id;
-          const reason = isBest
-            ? rec.all_routes_blocked
-              ? "Least risky option"
-              : rec.summary
-            : rec.comparisons[route.id] && best
-              ? `${best.label} is better: ${rec.comparisons[route.id]}.`
-              : undefined;
-          return (
-            <li key={route.id}>
-              <RouteRow
-                route={route}
-                best={isBest && !rec.all_routes_blocked}
-                reason={reason}
-                selected={route.id === selectedRouteId}
-                onSelect={() => selectRoute(route.id)}
-              />
-            </li>
-          );
-        })}
+        {ranked.map((route) => (
+          <li key={route.id}>
+            <RouteRow
+              route={route}
+              best={route.id === rec.route_id && !rec.all_routes_blocked}
+              selected={route.id === selectedRouteId}
+              onSelect={() => selectRoute(route.id)}
+            />
+          </li>
+        ))}
       </ul>
     </section>
   );
@@ -53,26 +41,30 @@ export function RouteOptions({ plan }: { plan: Plan }) {
 interface RouteRowProps {
   route: Route;
   best: boolean;
-  reason: string | undefined;
   selected: boolean;
   onSelect: () => void;
 }
 
-function RouteRow({ route, best, reason, selected, onSelect }: RouteRowProps) {
-  const s = route.summary;
+function RouteRow({ route, best, selected, onSelect }: RouteRowProps) {
+  const miles = route.summary.miles_by_level;
   const letter = route.label.slice(-1);
+  const flagged = [
+    { mi: miles.no_travel, label: "No Travel", className: "font-semibold text-purple-800" },
+    { mi: miles.severe, label: "Severe", className: "font-medium text-red-700" },
+    { mi: miles.high, label: "High", className: "text-slate-700" },
+  ].filter((f) => f.mi >= 0.5);
   return (
     <button
       type="button"
       onClick={onSelect}
       aria-pressed={selected}
-      className={`flex w-full gap-3 rounded-2xl p-3 text-left transition ${
+      className={`flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition ${
         selected ? "bg-white ring-2 ring-ink" : "bg-white ring-1 ring-slate-200 hover:ring-slate-400"
       }`}
     >
       <span
         aria-hidden="true"
-        className={`grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-semibold ${
+        className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-sm font-semibold ${
           selected ? "bg-ink text-white" : "bg-slate-100 text-ink"
         }`}
       >
@@ -80,30 +72,25 @@ function RouteRow({ route, best, reason, selected, onSelect }: RouteRowProps) {
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline justify-between gap-2">
-          <span className="text-lg leading-tight font-semibold text-ink tabular-nums">
-            {formatDuration(route.duration_s)}
+          <span className="flex items-baseline gap-2">
+            <span className="text-base leading-tight font-semibold text-ink tabular-nums">
+              <span className="sr-only">{route.label}, </span>
+              {formatDuration(route.duration_s)}
+            </span>
+            {best && <span className="text-xs font-medium text-emerald-700">Recommended</span>}
           </span>
-          <RiskLabel risk={s.max_risk} />
+          <RiskLabel risk={route.summary.max_risk} />
         </span>
-        <span className="mt-0.5 block text-sm text-slate-600">
-          <span className="sr-only">{route.label}. </span>
+        <span className="mt-0.5 block truncate text-xs text-slate-600 tabular-nums">
           Arrive {formatTime(route.arrival)} · {formatMiles(route.distance_mi)}
-          {route.source === "detour" && " · alternate corridor"}
+          {flagged.map((f) => (
+            <span key={f.label} className={f.className}>
+              {" "}
+              · {f.mi.toFixed(0)} mi {f.label}
+            </span>
+          ))}
         </span>
         <RiskBar route={route} />
-        <span className="mt-1.5 block text-xs text-slate-600 tabular-nums">
-          {s.miles_by_level.no_travel > 0 && (
-            <strong className="font-semibold text-purple-800">
-              {s.miles_by_level.no_travel.toFixed(0)} mi No Travel ·{" "}
-            </strong>
-          )}
-          {s.miles_by_level.severe.toFixed(0)} mi Severe · {s.miles_by_level.high.toFixed(0)} mi High
-        </span>
-        {reason && (
-          <span className={`mt-1 block text-xs leading-snug ${best ? "font-medium text-emerald-700" : "text-slate-500"}`}>
-            {best ? `Recommended. ${reason}` : reason}
-          </span>
-        )}
       </span>
     </button>
   );
@@ -132,7 +119,7 @@ function RiskBar({ route }: { route: Route }) {
   const description = parts.map((p) => `${RISK_LABEL[p.key]} ${p.mi.toFixed(0)} mi`).join(", ");
   return (
     <span
-      className="mt-2 flex h-1.5 gap-px overflow-hidden rounded-full bg-slate-100"
+      className="mt-1.5 flex h-1 gap-px overflow-hidden rounded-full bg-slate-100"
       role="img"
       aria-label={`Miles by risk: ${description}`}
     >

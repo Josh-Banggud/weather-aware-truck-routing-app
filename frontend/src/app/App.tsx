@@ -3,8 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { PlaybackBar } from "../features/forecast/PlaybackBar";
 import { type MapPadding, MapView } from "../features/map/MapView";
 import { RouteOptions } from "../features/routes/RouteOptions";
-import { TripSummary } from "../features/routes/TripSummary";
-import { TripTimeline } from "../features/routes/TripTimeline";
+import { TripCard } from "../features/routes/TripCard";
 import { IntervalPicker } from "../features/trip-form/IntervalPicker";
 import { TripForm } from "../features/trip-form/TripForm";
 import { type TripFormValues, toPlanInput } from "../features/trip-form/schema";
@@ -17,11 +16,14 @@ import { SNAP_VH, type SheetSnap } from "../shared/ui/sheetSnap";
 
 /** After this long, a pending request is probably a sleeping free-tier server waking up. */
 const SLOW_REQUEST_MS = 6000;
-const DESKTOP_PANEL_PX = 400;
+/** Floating panel width: roomier on wide screens. */
+const PANEL_PX = { desktop: 440, wide: 500 } as const;
 
 export function App() {
   // Floating panel from 1024px; phones and portrait tablets get the bottom sheet.
   const isDesktop = useMediaQuery("(min-width: 1024px)");
+  const isWide = useMediaQuery("(min-width: 1440px)");
+  const panelPx = isWide ? PANEL_PX.wide : PANEL_PX.desktop;
   const [snap, setSnap] = useState<SheetSnap>("half");
   const [editing, setEditing] = useState(true);
   const [lastValues, setLastValues] = useState<TripFormValues | null>(null);
@@ -56,7 +58,7 @@ export function App() {
   }, [scrollKey]);
 
   const padding: MapPadding = isDesktop
-    ? { top: 48, right: 72, bottom: plan ? 180 : 48, left: DESKTOP_PANEL_PX + 64 }
+    ? { top: 48, right: 72, bottom: plan ? 180 : 48, left: panelPx + 64 }
     : {
         top: plan ? 150 : 24,
         right: 28,
@@ -94,7 +96,7 @@ export function App() {
         <aside
           aria-label="Trip planner"
           className="absolute top-4 left-4 z-20 flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden rounded-3xl bg-white shadow-[0_12px_40px_rgba(15,23,42,0.18)]"
-          style={{ width: DESKTOP_PANEL_PX }}
+          style={{ width: panelPx }}
         >
           <div ref={asideScroller} className="overflow-y-auto overscroll-contain px-5 pt-5 pb-6">
             {panel}
@@ -113,10 +115,15 @@ export function App() {
               ? "right-6 bottom-6 flex justify-center"
               : "inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))]"
           }`}
-          style={isDesktop ? { left: DESKTOP_PANEL_PX + 48 } : undefined}
+          style={isDesktop ? { left: panelPx + 48 } : undefined}
         >
           <div className="mx-auto w-full max-w-xl">
-            <PlaybackBar plan={plan} heatmap={heatmap.data} loading={heatmap.isLoading} failed={heatmap.isError} />
+            <PlaybackBar
+              plan={plan}
+              heatmap={heatmap.data}
+              loading={heatmap.isLoading}
+              failed={heatmap.isError}
+            />
           </div>
         </div>
       )}
@@ -138,7 +145,8 @@ interface PanelProps {
 }
 
 function Panel(props: PanelProps) {
-  const { plan, editing, onEdit, onCancelEdit, pending, slow, error, onSubmit, interval, onIntervalChange } = props;
+  const { plan, editing, onEdit, onCancelEdit, pending, slow, error, onSubmit, interval, onIntervalChange } =
+    props;
   const selectedRouteId = usePlanUi((s) => s.selectedRouteId);
   const selected = plan?.routes.find((r) => r.id === selectedRouteId);
 
@@ -156,6 +164,15 @@ function Panel(props: PanelProps) {
             className="text-sm font-medium text-slate-600 underline-offset-2 hover:text-ink hover:underline"
           >
             Back to routes
+          </button>
+        )}
+        {plan && !editing && (
+          <button
+            type="button"
+            onClick={onEdit}
+            className="rounded-full bg-white px-3 py-1.5 text-sm font-medium text-ink shadow-sm ring-1 ring-slate-200 hover:ring-slate-400"
+          >
+            Edit trip
           </button>
         )}
       </header>
@@ -185,7 +202,7 @@ function Panel(props: PanelProps) {
 
       {plan && !editing && (
         <div className={`space-y-5 transition-opacity ${pending ? "pointer-events-none opacity-50" : ""}`}>
-          <TripSummary plan={plan} onEdit={onEdit} />
+          {selected && <TripCard plan={plan} route={selected} />}
           <RouteOptions plan={plan} />
           {plan.warnings.length > 0 && (
             <ul className="space-y-1.5">
@@ -197,7 +214,6 @@ function Panel(props: PanelProps) {
             </ul>
           )}
           <IntervalPicker value={interval} onChange={onIntervalChange} disabled={pending} />
-          {selected && <TripTimeline plan={plan} route={selected} />}
         </div>
       )}
     </div>

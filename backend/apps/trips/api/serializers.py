@@ -156,6 +156,13 @@ class HeatmapResponseSerializer(serializers.Serializer):
         child=serializers.ListField(child=serializers.FloatField(), min_length=2, max_length=2),
         help_text="[lon, lat] pairs.",
     )
+    center = serializers.ListField(
+        child=serializers.FloatField(),
+        min_length=2,
+        max_length=2,
+        help_text="[lon, lat] of the circle the grid covers.",
+    )
+    radius_mi = serializers.FloatField(help_text="Radius of the covered circle in miles.")
     scores = serializers.ListField(
         child=serializers.ListField(child=serializers.IntegerField()),
         help_text="scores[point][hour]: severity 0–40 (risk level × 10), −1 = no data.",

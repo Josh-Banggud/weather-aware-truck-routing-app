@@ -45,7 +45,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Hourly weather severity grid along the trip corridor (0–48 h) */
+        /** Hourly weather severity grid for a circle around the trip (0–48 h) */
         get: operations["trips_heatmap_retrieve"];
         put?: never;
         post?: never;
@@ -117,6 +117,13 @@ export interface components {
             spacing_deg: number;
             /** @description [lon, lat] pairs. */
             points: number[][];
+            /** @description [lon, lat] of the circle the grid covers. */
+            center: number[];
+            /**
+             * Format: double
+             * @description Radius of the covered circle in miles.
+             */
+            radius_mi: number;
             /** @description scores[point][hour]: severity 0–40 (risk level × 10), −1 = no data. */
             scores: number[][];
         };
