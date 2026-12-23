@@ -28,7 +28,7 @@ def api_exception_handler(exc: Exception, context: dict[str, Any]) -> Response |
         if exc.status == status.HTTP_429_TOO_MANY_REQUESTS:
             return Response(
                 {
-                    "detail": f"The {exc.provider} service's free usage limit has been reached. "
+                    "detail": "Weather forecasts have reached their usage limit for now. "
                     "Please try again later.",
                     "code": "provider_rate_limited",
                 },
@@ -37,7 +37,7 @@ def api_exception_handler(exc: Exception, context: dict[str, Any]) -> Response |
             )
         return Response(
             {
-                "detail": f"The {exc.provider} service is unavailable right now. Please try again.",
+                "detail": "Routes or weather aren't available right now. Please try again in a moment.",
                 "code": "provider_unavailable",
             },
             status=status.HTTP_502_BAD_GATEWAY,

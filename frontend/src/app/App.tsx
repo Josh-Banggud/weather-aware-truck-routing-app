@@ -10,6 +10,7 @@ import { type TripFormValues, toPlanInput } from "../features/trip-form/schema";
 import { useHeatmap, usePlanTrip } from "../features/trip-plan/api";
 import { usePlanUi } from "../features/trip-plan/store";
 import type { Plan } from "../shared/api/types";
+import { friendlyError } from "../shared/lib/errors";
 import { useMediaQuery } from "../shared/lib/useMediaQuery";
 import { BottomSheet } from "../shared/ui/BottomSheet";
 import { SNAP_VH, type SheetSnap } from "../shared/ui/sheetSnap";
@@ -77,7 +78,7 @@ export function App() {
       onCancelEdit={plan ? () => setEditing(false) : undefined}
       pending={planTrip.isPending}
       slow={slow}
-      error={planTrip.error?.message ?? null}
+      error={planTrip.error ? friendlyError(planTrip.error) : null}
       onSubmit={submit}
       interval={lastValues?.interval ?? 25}
       onIntervalChange={changeInterval}
@@ -190,7 +191,7 @@ function Panel(props: PanelProps) {
       <div aria-live="polite" className="space-y-2 empty:hidden">
         {pending && slow && (
           <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
-            Still working. If the app has been idle, the server can take up to a minute to wake up.
+            Still working. The first trip after a quiet spell can take up to a minute.
           </p>
         )}
         {error && !pending && (
