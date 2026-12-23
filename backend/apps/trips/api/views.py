@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from datetime import datetime
 
 from django.core.cache import cache
@@ -51,7 +52,8 @@ class GeocodeView(APIView):
         query.is_valid(raise_exception=True)
         q, limit = query.validated_data["q"].strip(), query.validated_data["limit"]
 
-        key = f"geocode:{q.lower()}:{limit}"
+        # Hash the query so cache keys never contain spaces or other unsafe characters.
+        key = f"geocode:{hashlib.sha1(q.lower().encode()).hexdigest()}:{limit}"
         places = cache.get(key)
         if places is None:
             found = providers.geocoding_provider().search(q, limit)

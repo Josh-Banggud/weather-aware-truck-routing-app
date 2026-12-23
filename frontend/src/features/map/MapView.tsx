@@ -10,29 +10,45 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { Heatmap, Plan } from "../../shared/api/types";
 import { RISK_COLOR } from "../../shared/lib/risk";
+import { elapsedAtHour, positionAt } from "../forecast/timeline";
 import { usePlanUi } from "../trip-plan/store";
 import { checkpointPopupHtml } from "./checkpointPopup";
-import { checkpointsCollection, planBounds, routesCollection, trucksCollection } from "./geojson";
+import { checkpointsCollection, planBounds, routesCollection } from "./geojson";
 import { HeatmapFrames } from "./heatmapRaster";
+import { createEndpointMarker, createTruckMarker, RecenterControl, type TruckMarkerEl } from "./markers";
 
 const STYLE_URL = "https://tiles.openfreemap.org/styles/positron";
 const US_CENTER: [number, number] = [-98.5, 39.5];
 const EMPTY = { type: "FeatureCollection" as const, features: [] };
-const SELECTED_COLOR = "#1d4ed8";
-const OTHER_COLOR = "#7c8a9a";
+const SELECTED_COLOR = "#111827";
+const OTHER_COLOR = "#9aa4b2";
+
+export interface MapPadding {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
 
 interface MapViewProps {
   plan: Plan | undefined;
   heatmap: Heatmap | undefined;
-  /** Extra padding (px) when fitting the route, e.g. for the mobile bottom sheet. */
-  fitPadding: { top: number; right: number; bottom: number; left: number };
+  /** Space covered by floating panels, so the trip is fitted into the visible part of the map. */
+  padding: MapPadding;
 }
 
-export function MapView({ plan, heatmap, fitPadding }: MapViewProps) {
+export function MapView({ plan, heatmap, padding }: MapViewProps) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const popupRef = useRef<maplibregl.Popup | null>(null);
+  const trucksRef = useRef<Array<{ marker: maplibregl.Marker; el: TruckMarkerEl; routeId: string }>>([]);
+  const endsRef = useRef<maplibregl.Marker[]>([]);
+  const paddingRef = useRef(padding);
+  const planRef = useRef(plan);
   const [ready, setReady] = useState(false);
+
+  paddingRef.current = padding;
+  planRef.current = plan;
 
   const selectedRouteId = usePlanUi((s) => s.selectedRouteId);
   const focused = usePlanUi((s) => s.focusedCheckpoint);
@@ -58,6 +74,13 @@ export function MapView({ plan, heatmap, fitPadding }: MapViewProps) {
     });
     map.touchZoomRotate.disableRotation();
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+    map.addControl(
+      new RecenterControl(() => {
+        const p = planRef.current;
+        if (p) map.fitBounds(planBounds(p), { padding: paddingRef.current, duration: 700, maxZoom: 10 });
+      }),
+      "top-right",
+    );
     map.on("load", () => {
       addSourcesAndLayers(map);
       setReady(true);
@@ -103,18 +126,37 @@ export function MapView({ plan, heatmap, fitPadding }: MapViewProps) {
     };
   }, [ready]);
 
-  // --- New plan: data + fit bounds ---------------------------------------------------
+  // --- New plan: data, trip-end pins, truck markers, fit ------------------------------
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
     source<GeoJSONSource>(map, "routes").setData(plan ? routesCollection(plan) : EMPTY);
     source<GeoJSONSource>(map, "checkpoints").setData(plan ? checkpointsCollection(plan) : EMPTY);
     popupRef.current?.remove();
-    if (plan) {
-      map.fitBounds(planBounds(plan), { padding: fitPadding, duration: 900, maxZoom: 10 });
-    }
-    // fitPadding is read at fit time only; refitting on every sheet drag would fight the user.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
+    for (const m of endsRef.current) m.remove();
+    for (const t of trucksRef.current) t.marker.remove();
+    endsRef.current = [];
+    trucksRef.current = [];
+    if (!plan) return;
+
+    endsRef.current = [
+      new maplibregl.Marker({ element: createEndpointMarker("origin", plan.origin.label) })
+        .setLngLat([plan.origin.lon, plan.origin.lat])
+        .addTo(map),
+      new maplibregl.Marker({ element: createEndpointMarker("destination", plan.destination.label) })
+        .setLngLat([plan.destination.lon, plan.destination.lat])
+        .addTo(map),
+    ];
+    trucksRef.current = plan.routes.map((r) => {
+      const el = createTruckMarker(r.label.slice(-1), r.label);
+      el.root.addEventListener("click", () => usePlanUi.getState().selectRoute(r.id));
+      const marker = new maplibregl.Marker({ element: el.root })
+        .setLngLat(r.geometry[0] as [number, number])
+        .addTo(map);
+      return { marker, el, routeId: r.id };
+    });
+    map.fitBounds(planBounds(plan), { padding: paddingRef.current, duration: 900, maxZoom: 10 });
   }, [plan, ready]);
 
   // --- Selected route styling (paint properties only, no data upload) ---------------
@@ -122,54 +164,44 @@ export function MapView({ plan, heatmap, fitPadding }: MapViewProps) {
     const map = mapRef.current;
     if (!map || !ready) return;
     const sel = selectedRouteId ?? "";
-    map.setPaintProperty("route-line", "line-color", [
-      "case",
-      ["==", ["get", "id"], sel],
-      SELECTED_COLOR,
-      OTHER_COLOR,
-    ]);
+    const isSel = ["==", ["get", "id"], sel];
+    map.setPaintProperty("route-line", "line-color", ["case", isSel, SELECTED_COLOR, OTHER_COLOR]);
     map.setPaintProperty("route-line", "line-width", [
-      "case",
-      ["==", ["get", "id"], sel],
-      5.5,
-      3.5,
+      "interpolate",
+      ["linear"],
+      ["zoom"],
+      4,
+      ["case", isSel, 4.5, 3],
+      10,
+      ["case", isSel, 7, 4.5],
     ]);
-    map.setPaintProperty("route-line", "line-opacity", [
-      "case",
-      ["==", ["get", "id"], sel],
-      1,
-      0.75,
+    map.setPaintProperty("route-casing", "line-width", [
+      "interpolate",
+      ["linear"],
+      ["zoom"],
+      4,
+      ["case", isSel, 8, 5],
+      10,
+      ["case", isSel, 11, 7.5],
     ]);
-    map.setLayoutProperty("route-line", "line-sort-key", [
-      "case",
-      ["==", ["get", "id"], sel],
-      1,
-      0,
-    ]);
+    map.setLayoutProperty("route-line", "line-sort-key", ["case", isSel, 1, 0]);
+    map.setLayoutProperty("route-casing", "line-sort-key", ["case", isSel, 1, 0]);
+    const cpSel = ["==", ["get", "routeId"], sel];
     map.setPaintProperty("checkpoints", "circle-radius", [
       "interpolate",
       ["linear"],
       ["zoom"],
       4,
-      ["case", ["==", ["get", "routeId"], sel], 4.5, 2.5],
+      ["case", cpSel, 4.5, 2.5],
       10,
-      ["case", ["==", ["get", "routeId"], sel], 8, 5],
+      ["case", cpSel, 8, 4.5],
     ]);
-    map.setPaintProperty("checkpoints", "circle-opacity", [
-      "case",
-      ["==", ["get", "routeId"], sel],
-      1,
-      0.55,
-    ]);
-    map.setLayoutProperty("checkpoints", "circle-sort-key", [
-      "case",
-      ["==", ["get", "routeId"], sel],
-      1,
-      0,
-    ]);
+    map.setPaintProperty("checkpoints", "circle-opacity", ["case", cpSel, 1, 0.5]);
+    map.setPaintProperty("checkpoints", "circle-stroke-opacity", ["case", cpSel, 1, 0.5]);
+    map.setLayoutProperty("checkpoints", "circle-sort-key", ["case", cpSel, 1, 0]);
   }, [selectedRouteId, ready]);
 
-  // --- Focused checkpoint: popup + fly -----------------------------------------------
+  // --- Focused checkpoint: popup + pan ------------------------------------------------
   useEffect(() => {
     const map = mapRef.current;
     popupRef.current?.remove();
@@ -177,21 +209,17 @@ export function MapView({ plan, heatmap, fitPadding }: MapViewProps) {
     const route = plan.routes.find((r) => r.id === focused.routeId);
     const cp = route?.checkpoints[focused.index];
     if (!route || !cp) return;
-    popupRef.current = new maplibregl.Popup({ maxWidth: "280px", offset: 10 })
+    popupRef.current = new maplibregl.Popup({ maxWidth: "280px", offset: 12 })
       .setLngLat([cp.lon, cp.lat])
       .setHTML(checkpointPopupHtml(route.label, cp))
       .addTo(map);
     popupRef.current.on("close", () => {
-      if (usePlanUi.getState().focusedCheckpoint === focused) {
-        usePlanUi.getState().focusCheckpoint(null);
-      }
+      if (usePlanUi.getState().focusedCheckpoint === focused) usePlanUi.getState().focusCheckpoint(null);
     });
-    if (!map.getBounds().contains([cp.lon, cp.lat])) {
-      map.easeTo({ center: [cp.lon, cp.lat], duration: 600 });
-    }
+    map.easeTo({ center: [cp.lon, cp.lat], padding: paddingRef.current, duration: 600 });
   }, [focused, plan, ready]);
 
-  // --- Heatmap frame + truck markers (cheap: one image swap, 3 points) ------------
+  // --- Heatmap frame (one image swap per slider step) ----------------------------------
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
@@ -200,8 +228,7 @@ export function MapView({ plan, heatmap, fitPadding }: MapViewProps) {
       const corners = frames.lattice.corners;
       const img = map.getSource("heatmap") as ImageSource | undefined;
       if (img) img.updateImage({ url: frames.frame(hour), coordinates: corners });
-      else
-        map.addSource("heatmap", { type: "image", url: frames.frame(hour), coordinates: corners });
+      else map.addSource("heatmap", { type: "image", url: frames.frame(hour), coordinates: corners });
       if (!map.getLayer("heatmap")) {
         map.addLayer(
           {
@@ -214,19 +241,36 @@ export function MapView({ plan, heatmap, fitPadding }: MapViewProps) {
         );
       }
     }
-    if (map.getLayer("heatmap")) {
-      map.setLayoutProperty("heatmap", "visibility", visible ? "visible" : "none");
+    if (map.getLayer("heatmap")) map.setLayoutProperty("heatmap", "visibility", visible ? "visible" : "none");
+  }, [frames, hour, showHeatmap, ready]);
+
+  // --- Truck markers follow the slider (three DOM updates) -----------------------------
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || !plan) return;
+    const elapsed = heatmap ? elapsedAtHour(heatmap.start, plan.departure_at, hour) : 0;
+    for (const t of trucksRef.current) {
+      const route = plan.routes.find((r) => r.id === t.routeId);
+      if (!route) continue;
+      const pos = positionAt(route.geometry, route.elapsed_s, elapsed);
+      t.marker.setLngLat(pos.lngLat);
+      t.el.update({ bearing: pos.bearing, status: pos.status, selected: t.routeId === selectedRouteId });
+      // Selected truck on top of the others.
+      t.marker.getElement().style.zIndex = t.routeId === selectedRouteId ? "3" : "2";
     }
-    source<GeoJSONSource>(map, "trucks").setData(
-      plan && heatmap ? trucksCollection(plan, heatmap.start, hour) : EMPTY,
-    );
-  }, [frames, hour, showHeatmap, plan, heatmap, ready]);
+  }, [plan, heatmap, hour, selectedRouteId, ready]);
 
   useEffect(() => {
     frames?.warmUp();
   }, [frames]);
 
-  return <div ref={container} className="absolute inset-0" aria-label="Route map" role="region" />;
+  // MapLibre sets `position: relative` on its container, so it must not be the absolutely
+  // positioned element itself, or it collapses to its 300px default height.
+  return (
+    <div className="absolute inset-0">
+      <div ref={container} className="h-full w-full" aria-label="Route map" role="region" />
+    </div>
+  );
 }
 
 function source<T>(map: MapLibreMap, id: string): T {
@@ -236,14 +280,13 @@ function source<T>(map: MapLibreMap, id: string): T {
 function addSourcesAndLayers(map: MapLibreMap) {
   map.addSource("routes", { type: "geojson", data: EMPTY });
   map.addSource("checkpoints", { type: "geojson", data: EMPTY });
-  map.addSource("trucks", { type: "geojson", data: EMPTY });
 
   map.addLayer({
     id: "route-casing",
     type: "line",
     source: "routes",
     layout: { "line-join": "round", "line-cap": "round" },
-    paint: { "line-color": "#ffffff", "line-width": 8, "line-opacity": 0.9 },
+    paint: { "line-color": "#ffffff", "line-width": 7, "line-opacity": 0.95 },
   });
   map.addLayer({
     id: "route-line",
@@ -257,7 +300,7 @@ function addSourcesAndLayers(map: MapLibreMap) {
     id: "route-hit",
     type: "line",
     source: "routes",
-    paint: { "line-color": "#000", "line-width": 18, "line-opacity": 0 },
+    paint: { "line-color": "#000", "line-width": 22, "line-opacity": 0 },
   });
   map.addLayer({
     id: "checkpoints",
@@ -283,29 +326,5 @@ function addSourcesAndLayers(map: MapLibreMap) {
       "circle-stroke-color": "#ffffff",
       "circle-stroke-width": 1.5,
     },
-  });
-  map.addLayer({
-    id: "trucks",
-    type: "circle",
-    source: "trucks",
-    paint: {
-      "circle-radius": 11,
-      "circle-color": "#0f172a",
-      "circle-stroke-color": "#ffffff",
-      "circle-stroke-width": 2,
-      "circle-opacity": ["case", ["==", ["get", "status"], "en_route"], 1, 0.55],
-    },
-  });
-  map.addLayer({
-    id: "truck-labels",
-    type: "symbol",
-    source: "trucks",
-    layout: {
-      "text-field": ["get", "letter"],
-      "text-size": 12,
-      "text-font": ["Noto Sans Bold"],
-      "text-allow-overlap": true,
-    },
-    paint: { "text-color": "#ffffff" },
   });
 }

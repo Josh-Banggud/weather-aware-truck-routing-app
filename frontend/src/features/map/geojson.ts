@@ -2,7 +2,6 @@ import type { FeatureCollection, LineString, Point } from "geojson";
 
 import type { Plan } from "../../shared/api/types";
 import { RISK_LABEL } from "../../shared/lib/risk";
-import { elapsedAtHour, positionAt } from "../forecast/timeline";
 
 export function routesCollection(plan: Plan): FeatureCollection<LineString> {
   return {
@@ -31,25 +30,6 @@ export function checkpointsCollection(plan: Plan): FeatureCollection<Point> {
         geometry: { type: "Point" as const, coordinates: [cp.lon, cp.lat] },
       })),
     ),
-  };
-}
-
-export function trucksCollection(
-  plan: Plan,
-  heatmapStart: string,
-  hour: number,
-): FeatureCollection<Point> {
-  const elapsed = elapsedAtHour(heatmapStart, plan.departure_at, hour);
-  return {
-    type: "FeatureCollection",
-    features: plan.routes.map((r) => {
-      const pos = positionAt(r.geometry, r.elapsed_s, elapsed);
-      return {
-        type: "Feature",
-        properties: { routeId: r.id, letter: r.label.slice(-1), status: pos.status },
-        geometry: { type: "Point", coordinates: pos.lngLat },
-      };
-    }),
   };
 }
 

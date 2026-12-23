@@ -1,8 +1,8 @@
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
-export type SheetSnap = "peek" | "half" | "full";
+import { SNAP_VH, type SheetSnap } from "./sheetSnap";
 
-const SNAP_VH: Record<SheetSnap, number> = { peek: 18, half: 50, full: 90 };
+export type { SheetSnap };
 const ORDER: SheetSnap[] = ["peek", "half", "full"];
 
 interface BottomSheetProps {
@@ -10,16 +10,23 @@ interface BottomSheetProps {
   onSnapChange: (snap: SheetSnap) => void;
   children: ReactNode;
   label: string;
+  /** Changing this scrolls the sheet's content back to the top. */
+  scrollKey?: string;
 }
 
 /**
  * Mobile bottom sheet with three snap points. Drag the handle (or tap it) to
  * resize; the map stays usable above it, like common map apps.
  */
-export function BottomSheet({ snap, onSnapChange, children, label }: BottomSheetProps) {
+export function BottomSheet({ snap, onSnapChange, children, label, scrollKey }: BottomSheetProps) {
   const [dragVh, setDragVh] = useState<number | null>(null);
   const start = useRef<{ y: number; vh: number; moved: boolean } | null>(null);
   const height = dragVh ?? SNAP_VH[snap];
+  const scroller = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+  }, [scrollKey]);
 
   const onPointerDown = (e: React.PointerEvent) => {
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
@@ -72,7 +79,9 @@ export function BottomSheet({ snap, onSnapChange, children, label }: BottomSheet
       >
         <span className="h-1.5 w-10 rounded-full bg-slate-300" />
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-6">{children}</div>
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+        {children}
+      </div>
     </section>
   );
 }

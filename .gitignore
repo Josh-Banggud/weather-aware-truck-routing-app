@@ -35,3 +35,6 @@ Thumbs.db
 
 # --- Deploy tooling ---
 .vercel/
+
+# --- Local design-check screenshots (Taste skill) ---
+.taste-skill/

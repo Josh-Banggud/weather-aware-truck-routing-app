@@ -1,24 +1,164 @@
 @import "tailwindcss";
 
+@theme {
+  --color-ink: #111827;
+}
+
 :root {
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
   color-scheme: light;
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
   margin: 0;
-  background: #f1f5f9;
+  background: #e2e8f0;
+  overscroll-behavior: none;
 }
 
-/* MapLibre popup content (rendered outside React). */
-.cp-popup { font-size: 12px; color: #0f172a; min-width: 200px; }
-.cp-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+/* --- Map markers ------------------------------------------------------------ */
+.truck-marker {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  cursor: pointer;
+  transition: opacity 150ms ease;
+}
+.truck-marker__disc {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: #fff;
+  color: #64748b;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.28);
+  transition: transform 150ms ease, background-color 150ms ease;
+}
+.truck-marker__arrow {
+  display: grid;
+  place-items: center;
+  transition: transform 200ms ease;
+}
+.truck-marker__tag {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #fff;
+  color: #111827;
+  font: 600 11px/18px Inter, ui-sans-serif, system-ui, sans-serif;
+  text-align: center;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.3);
+}
+.truck-marker[data-selected="true"] .truck-marker__disc {
+  background: #111827;
+  color: #fff;
+  transform: scale(1.12);
+}
+.truck-marker[data-status="not_departed"],
+.truck-marker[data-status="arrived"] {
+  opacity: 0.7;
+}
+
+.trip-end {
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.35);
+}
+.trip-end--origin {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #fff;
+  border: 5px solid #111827;
+}
+.trip-end--destination {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: #111827;
+  border: 2px solid #fff;
+}
+
+.recenter-btn {
+  display: grid !important;
+  place-items: center;
+  color: #111827;
+}
+
+/* --- Playback slider: large touch target, ink thumb --------------------------- */
+.playback-range {
+  appearance: none;
+  height: 24px;
+  background: transparent;
+  cursor: pointer;
+}
+.playback-range:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+.playback-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: #cbd5e1;
+}
+.playback-range::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: #cbd5e1;
+}
+.playback-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: -8px;
+  border-radius: 999px;
+  background: #111827;
+  border: 3px solid #fff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.4);
+}
+.playback-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #111827;
+  border: 3px solid #fff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.4);
+}
+.playback-range:focus-visible {
+  outline: 2px solid #111827;
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* --- Checkpoint popup (rendered by MapLibre, outside React) -------------------- */
+.cp-popup { font-size: 13px; color: #111827; min-width: 210px; }
+.cp-head { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
 .cp-chip { color: #fff; border-radius: 999px; padding: 1px 8px; font-weight: 600; font-size: 11px; }
-.cp-eta { margin: 2px 0 6px; }
-.cp-grid { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; }
+.cp-eta { margin: 4px 0 8px; }
+.cp-grid { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; }
 .cp-grid dt { color: #64748b; }
 .cp-grid dd { margin: 0; font-variant-numeric: tabular-nums; }
-.cp-reasons { margin: 6px 0 0; padding-left: 16px; color: #334155; }
+.cp-reasons { margin: 8px 0 0; padding-left: 16px; color: #334155; }
 .muted { color: #64748b; }
-.maplibregl-popup-content { border-radius: 10px; padding: 10px 12px; box-shadow: 0 6px 20px rgba(15, 23, 42, 0.18); }
+.maplibregl-popup-content { border-radius: 14px; padding: 12px 14px; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.2); }
+.maplibregl-popup-close-button { font-size: 18px; width: 28px; height: 28px; right: 2px; top: 2px; }
+.maplibregl-ctrl-group { border-radius: 12px !important; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.15) !important; }
+.maplibregl-ctrl-group button { width: 36px; height: 36px; }
+
+/* Phones: pinch zooms, so drop the zoom buttons; keep "show whole trip" clear of the playback bar. */
+@media (max-width: 1023px) {
+  .maplibregl-ctrl-zoom-in,
+  .maplibregl-ctrl-zoom-out { display: none !important; }
+  .has-playback .maplibregl-ctrl-top-right { top: calc(max(0.75rem, env(safe-area-inset-top)) + 118px); }
+  /* Map credits must stay visible and tappable above the bottom sheet. */
+  .maplibregl-map .maplibregl-ctrl-bottom-right,
+  .maplibregl-map .maplibregl-ctrl-bottom-left { bottom: var(--sheet-offset, 0px); transition: bottom 300ms ease-out; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; }
+}
