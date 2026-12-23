@@ -44,3 +44,14 @@ def test_long_route_gets_coarser_grid() -> None:
     g_long = build_corridor_grid([long], max_points=300)
     assert g_long.spacing_deg > g_short.spacing_deg
     assert len(g_long.points) <= 300
+
+
+def test_cross_country_grid_fits_cap_without_dropping_part_of_the_circle() -> None:
+    seattle_nyc = [(47.61, -122.33), (46.87, -96.79), (41.88, -87.63), (40.71, -74.01)]
+    grid = build_corridor_grid([seattle_nyc], max_points=150)
+    assert 0 < len(grid.points) <= 150
+    # Points reach the circle's edge on every side, not just the first rows.
+    lats = [p[0] for p in grid.points]
+    lons = [p[1] for p in grid.points]
+    assert min(lats) < grid.center[0] - 10 and max(lats) > grid.center[0] + 10
+    assert min(lons) < grid.center[1] - 15 and max(lons) > grid.center[1] + 15

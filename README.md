@@ -44,10 +44,12 @@ React (Vercel) ──/api/*──▶ Django (Render)
    miles, at the cost of 22 min more driving". If every route crosses No Travel conditions, the app
    says so.
 7. **Heatmap.** The backend covers a circle around all three routes (centred on them, reaching
-   the farthest route point plus 20%, at least 50 miles) with a grid of up to 300 points, and
+   the farthest route point plus 20%, at least 50 miles) with a grid of up to 150 points, and
    builds a 0–48 hour severity grid in one response. The map clips the field to that circle and
    outlines it. The area is fixed rather than following the map view, because every grid point
-   costs a weather API call and the free tier allows about 600 a minute. The frontend draws each hour as a tiny image that the
+   costs a weather API call. Open-Meteo's free tier allows about 10,000 calls a day per IP
+   address, so the grid is capped and forecasts are cached for 3 hours. If the limit is reached,
+   the API answers 503 with a clear "usage limit" message instead of a generic error. The frontend draws each hour as a tiny image that the
    GPU smooths. Moving the slider only swaps that image, so scrubbing and playback stay smooth.
    Truck markers show where each route would be at the slider's time.
 

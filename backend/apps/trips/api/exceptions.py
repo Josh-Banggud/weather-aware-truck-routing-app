@@ -25,6 +25,16 @@ def api_exception_handler(exc: Exception, context: dict[str, Any]) -> Response |
         )
     if isinstance(exc, ProviderError):
         logger.warning("Provider failure: %s", exc)
+        if exc.status == status.HTTP_429_TOO_MANY_REQUESTS:
+            return Response(
+                {
+                    "detail": f"The {exc.provider} service's free usage limit has been reached. "
+                    "Please try again later.",
+                    "code": "provider_rate_limited",
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+                headers={"Retry-After": "3600"},
+            )
         return Response(
             {
                 "detail": f"The {exc.provider} service is unavailable right now. Please try again.",

@@ -21,7 +21,7 @@ from .planner import HEATMAP_HOURS, forecast_window
 
 MIN_MARGIN_MI = 50.0
 MARGIN_RATIO = 0.2
-MAX_GRID_POINTS = 300
+MAX_GRID_POINTS = 150  # each point is one Open-Meteo call; the free tier is ~10k/day per IP
 NO_DATA = -1
 
 

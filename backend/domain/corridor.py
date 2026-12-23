@@ -87,9 +87,15 @@ def build_corridor_grid(
         points = _points_in_circle(center, radius, spacing)
         if len(points) <= max_points:
             break
+    else:
+        # Very long trips: keep widening the spacing rather than dropping points,
+        # which would leave part of the circle without data.
+        while len(points) > max_points:
+            spacing = round(spacing * 1.5, 4)
+            points = _points_in_circle(center, radius, spacing)
     return CorridorGrid(
         spacing_deg=spacing,
-        points=tuple(points[:max_points]),
+        points=tuple(points),
         center=(round(center[0], 4), round(center[1], 4)),
         radius_mi=math.ceil(radius * 10) / 10,  # round up: never cut a route point off
     )

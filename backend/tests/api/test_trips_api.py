@@ -123,3 +123,21 @@ def test_provider_failure_is_502(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_health() -> None:
     assert APIClient().get("/api/health/").json() == {"status": "ok"}
+
+
+def test_provider_rate_limit_is_503_with_clear_message(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Limited(FakeWeather):
+        def hourly(self, *a: object, **k: object) -> dict:  # type: ignore[override]
+            raise ProviderError("open-meteo", "HTTP 429: Daily API request limit exceeded", 429)
+
+    monkeypatch.setattr(
+        providers,
+        "routing_provider",
+        lambda: FakeRouting([straight_route(WEST), straight_route(MIDDLE), straight_route(EAST)]),
+    )
+    monkeypatch.setattr(providers, "weather_provider", lambda: Limited(windy_west))
+    res = APIClient().post("/api/trips/plan/", plan_body(), format="json")
+    assert res.status_code == 503
+    assert res.json()["code"] == "provider_rate_limited"
+    assert "limit" in res.json()["detail"]
+    assert res["Retry-After"] == "3600"

@@ -20,7 +20,7 @@ from integrations.routing.osrm import OsrmRouting
 from integrations.routing.tomtom import TomTomRouting
 from integrations.weather.open_meteo import OpenMeteoWeather
 
-WEATHER_CACHE_SECONDS = 30 * 60
+WEATHER_CACHE_SECONDS = 3 * 60 * 60  # forecasts change slowly; reuse saves free-tier API calls
 
 
 @cache
