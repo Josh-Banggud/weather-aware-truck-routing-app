@@ -41,5 +41,14 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
       body?.fields,
     );
   }
+  if (body === null) {
+    // A 2xx that isn't JSON means something other than the API answered,
+    // such as a misrouted request returning the app's own HTML page.
+    throw new ApiError(
+      response.status,
+      "The server sent an unexpected response. Please try again.",
+      "bad_response",
+    );
+  }
   return body as T;
 }
