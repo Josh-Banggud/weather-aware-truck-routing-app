@@ -4,6 +4,10 @@ A React + Django web app that helps a truck driver pick the safest route. It com
 options by the forecast wind, rain and snow **at the time the truck will reach each point**, applies
 load-weight rules, and recommends a route that balances weather risk against travel time.
 
+- **Live app:** https://weather-aware-truck-routing-app-omega.vercel.app
+- **API docs (Swagger):** https://truck-routing-api-c3ik.onrender.com/api/docs/ (free tier: the
+  first request after a quiet spell can take up to a minute while the server wakes up)
+
 - **Frontend:** React 19, TypeScript, Vite, MapLibre GL, TanStack Query, Zustand, Tailwind CSS
 - **Backend:** Django 5.2, Django REST Framework, drf-spectacular (OpenAPI)
 - **Data:** TomTom Routing (truck mode) and Search, Open-Meteo forecasts, OpenFreeMap tiles
